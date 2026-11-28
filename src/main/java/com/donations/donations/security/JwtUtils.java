@@ -17,11 +17,17 @@ import java.util.UUID;
 @Component
 public class JwtUtils {
 
-    @Value("${jwt.secret}")
+    @Value("${jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}")
     private String jwtSecret;
 
     @Value("${jwt.expirationMs:3600000}")
     private int jwtExpirationMs; // Default: 1 hour for Access Token
+
+    @Value("${app.cookie.secure:false}")
+    private boolean cookieSecure;
+
+    @Value("${app.cookie.same-site:Lax}")
+    private String cookieSameSite;
 
     private static final long REFRESH_TOKEN_MAX_AGE_SECONDS = 60L * 24 * 60 * 60; // 60 days
 
@@ -45,7 +51,8 @@ public class JwtUtils {
                 .path("/")
                 .maxAge(jwtExpirationMs / 1000)
                 .httpOnly(true)
-                .sameSite("Lax")
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
                 .build();
     }
 
@@ -54,7 +61,8 @@ public class JwtUtils {
                 .path("/")
                 .maxAge(REFRESH_TOKEN_MAX_AGE_SECONDS)
                 .httpOnly(true)
-                .sameSite("Lax")
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
                 .build();
     }
 
@@ -63,7 +71,8 @@ public class JwtUtils {
                 .path("/")
                 .maxAge(0)
                 .httpOnly(true)
-                .sameSite("Lax")
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
                 .build();
     }
 
@@ -72,7 +81,8 @@ public class JwtUtils {
                 .path("/")
                 .maxAge(0)
                 .httpOnly(true)
-                .sameSite("Lax")
+                .secure(cookieSecure)
+                .sameSite(cookieSameSite)
                 .build();
     }
 
@@ -102,7 +112,7 @@ public class JwtUtils {
             Jwts.parser().verifyWith(key()).build().parse(authToken);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
-            // log error
+            // Invalid or expired JWT token
         }
         return false;
     }

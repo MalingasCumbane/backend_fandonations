@@ -1,22 +1,28 @@
 package com.donations.donations.controller;
 
 import com.donations.donations.dto.ForgotPasswordCommand;
+import com.donations.donations.dto.GoogleAuthCommand;
 import com.donations.donations.dto.LoginCommand;
+import com.donations.donations.dto.MessageResponse;
 import com.donations.donations.dto.ResetPasswordCommand;
 import com.donations.donations.dto.SignupCommand;
-import com.donations.donations.service.*;
-import com.donations.donations.model.User;
 import com.donations.donations.model.Creator;
-import com.donations.donations.security.UserDetailsImpl;
-import com.donations.donations.dto.MessageResponse;
+import com.donations.donations.model.User;
 import com.donations.donations.repository.CreatorRepository;
+import com.donations.donations.repository.UserRepository;
+import com.donations.donations.security.JwtUtils;
+import com.donations.donations.security.UserDetailsImpl;
+import com.donations.donations.service.*;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import com.donations.donations.security.JwtUtils;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -38,18 +44,21 @@ public class AuthController {
     private final GoogleAuthUseCase googleAuthUseCase;
     private final UserSessionService userSessionService;
     private final JwtUtils jwtUtils;
-    private final com.donations.donations.repository.UserRepository userRepository;
+    private final UserRepository userRepository;
 
-    @org.springframework.beans.factory.annotation.Value("${google.clientId:}")
+    @Value("${google.clientId:}")
     private String googleClientId;
 
     @GetMapping("/me")
-    public ResponseEntity<?> getCurrentUser(@org.springframework.security.core.annotation.AuthenticationPrincipal UserDetailsImpl userDetails) {
+    public ResponseEntity<?> getCurrentUser(@AuthenticationPrincipal UserDetailsImpl userDetails) {
         if (userDetails == null) {
             return ResponseEntity.status(401).build();
         }
         try {
             User user = getCurrentUserUseCase.execute(userDetails.getId());
+            if (user == null || !user.isActive()) {
+                return ResponseEntity.status(401).build();
+            }
 
             String fullName = null;
             String username = null;
@@ -89,7 +98,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<MessageResponse> login(@RequestBody LoginCommand command, jakarta.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<MessageResponse> login(@Valid @RequestBody LoginCommand command, HttpServletRequest request) {
         var cookies = loginUseCase.execute(command, request);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookies.jwtCookie().toString())
@@ -98,7 +107,7 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<?> refresh(jakarta.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<?> refresh(HttpServletRequest request) {
         String refreshToken = jwtUtils.getRefreshTokenFromCookies(request);
         if (refreshToken == null || refreshToken.isBlank()) {
             return ResponseEntity.status(401).body(new MessageResponse("Refresh token não encontrado."));
@@ -127,12 +136,14 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<MessageResponse> register(@RequestBody SignupCommand command) {
+    public ResponseEntity<MessageResponse> register(@Valid @RequestBody SignupCommand command) {
         try {
             registerUserUseCase.execute(command);
-            return ResponseEntity.ok(new MessageResponse("User registered! Please check email."));
-        } catch (Exception e) {
+            return ResponseEntity.ok(new MessageResponse("Conta criada com sucesso! Verifique o seu email."));
+        } catch (IllegalArgumentException | IllegalStateException e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse("Não foi possível concluir o registo. Verifique os dados informados."));
         }
     }
 
@@ -140,14 +151,16 @@ public class AuthController {
     public ResponseEntity<MessageResponse> verify(@RequestParam String token) {
         try {
             verifyEmailUseCase.execute(token);
-            return ResponseEntity.ok(new MessageResponse("Email verified successfully!"));
-        } catch (Exception e) {
+            return ResponseEntity.ok(new MessageResponse("Email verificado com sucesso!"));
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse("Token de verificação inválido ou expirado."));
         }
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<MessageResponse> logout(jakarta.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<MessageResponse> logout(HttpServletRequest request) {
         String refreshToken = jwtUtils.getRefreshTokenFromCookies(request);
         userSessionService.revokeByRefreshToken(refreshToken);
 
@@ -162,8 +175,8 @@ public class AuthController {
 
     @GetMapping("/sessions")
     public ResponseEntity<?> getSessions(
-            @org.springframework.security.core.annotation.AuthenticationPrincipal UserDetailsImpl userDetails,
-            jakarta.servlet.http.HttpServletRequest request
+            @AuthenticationPrincipal UserDetailsImpl userDetails,
+            HttpServletRequest request
     ) {
         if (userDetails == null) {
             return ResponseEntity.status(401).build();
@@ -177,9 +190,9 @@ public class AuthController {
 
     @DeleteMapping("/sessions/{id}")
     public ResponseEntity<?> revokeSession(
-            @org.springframework.security.core.annotation.AuthenticationPrincipal UserDetailsImpl userDetails,
+            @AuthenticationPrincipal UserDetailsImpl userDetails,
             @PathVariable UUID id,
-            jakarta.servlet.http.HttpServletRequest request
+            HttpServletRequest request
     ) {
         if (userDetails == null) {
             return ResponseEntity.status(401).build();
@@ -200,8 +213,8 @@ public class AuthController {
 
     @DeleteMapping("/sessions/other")
     public ResponseEntity<?> revokeOtherSessions(
-            @org.springframework.security.core.annotation.AuthenticationPrincipal UserDetailsImpl userDetails,
-            jakarta.servlet.http.HttpServletRequest request
+            @AuthenticationPrincipal UserDetailsImpl userDetails,
+            HttpServletRequest request
     ) {
         if (userDetails == null) {
             return ResponseEntity.status(401).build();
@@ -214,12 +227,24 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<MessageResponse> forgotPassword(@RequestBody ForgotPasswordCommand command) {
+    public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordCommand command) {
         try {
             forgotPasswordUseCase.execute(command);
-            return ResponseEntity.ok(new MessageResponse("Se o email estiver registado, enviámos instruções para redefinir a palavra-passe."));
-        } catch (Exception e) {
+        } catch (Exception ignored) {
+            // Não revelar se o email existe na base de dados (Item 15 - Anti User Enumeration)
+        }
+        return ResponseEntity.ok(new MessageResponse("Se o email estiver registado, enviámos instruções para redefinir a palavra-passe."));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<MessageResponse> resetPassword(@Valid @RequestBody ResetPasswordCommand command) {
+        try {
+            resetPasswordUseCase.execute(command);
+            return ResponseEntity.ok(new MessageResponse("A sua palavra-passe foi redefinida com sucesso."));
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(new MessageResponse("Token inválido ou expirado."));
         }
     }
 
@@ -229,7 +254,7 @@ public class AuthController {
     }
 
     @PostMapping("/google")
-    public ResponseEntity<?> googleLogin(@RequestBody com.donations.donations.dto.GoogleAuthCommand command, jakarta.servlet.http.HttpServletRequest request) {
+    public ResponseEntity<?> googleLogin(@RequestBody GoogleAuthCommand command, HttpServletRequest request) {
         try {
             GoogleAuthUseCase.GoogleAuthResult result = googleAuthUseCase.execute(command, request);
             Map<String, Object> userMap = new HashMap<>();
@@ -254,7 +279,8 @@ public class AuthController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(new MessageResponse(e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(new MessageResponse("Erro ao processar autenticação com o Google: " + e.getMessage()));
+            // Não vazar detalhes internos da exceção na resposta (Item 15)
+            return ResponseEntity.status(500).body(new MessageResponse("Erro ao processar autenticação com o Google."));
         }
     }
 }

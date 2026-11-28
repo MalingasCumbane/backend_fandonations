@@ -27,6 +27,8 @@ public class User extends TimeStamp {
     private UserRole role;
 
     @Column(nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @ToString.Exclude
     private String passwordHash;
     private boolean active;
 

@@ -1,27 +1,27 @@
 package com.donations.donations.controller;
 
-import com.donations.donations.model.Campaign;
-import com.donations.donations.model.Category;
-import com.donations.donations.model.Country;
-import com.donations.donations.model.Report;
-import com.donations.donations.model.CreatorStatus;
+import com.donations.donations.dto.PageResponse;
+import com.donations.donations.dto.publics.*;
+import com.donations.donations.model.*;
 import com.donations.donations.model.enums.DonationStatus;
 import com.donations.donations.model.enums.PaymentMethod;
-import com.donations.donations.dto.publics.*;
-import com.donations.donations.repository.CategoryRepository;
-import com.donations.donations.repository.CountryRepository;
-import com.donations.donations.repository.CreatorRepository;
+import com.donations.donations.model.enums.ReportStatus;
+import com.donations.donations.repository.*;
+import com.donations.donations.security.InputSanitizer;
+import com.donations.donations.service.publics.CreateReportUseCase;
 import com.donations.donations.service.publics.ProcessDonationUseCase;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.stream.Collectors;
-
-
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/public")
@@ -32,92 +32,54 @@ public class PublicDataController {
     private final CategoryRepository categoryRepository;
     private final CreatorRepository creatorJpaRepository;
     private final ProcessDonationUseCase processDonationUseCase;
-    private final com.donations.donations.repository.CampaignRepository campaignRepository;
-    private final com.donations.donations.repository.PlatformSettingsRepository platformSettingsRepository;
-    private final com.donations.donations.repository.DonationRepository donationRepository;
+    private final CreateReportUseCase createReportUseCase;
+    private final CampaignRepository campaignRepository;
+    private final PlatformSettingsRepository platformSettingsRepository;
+    private final DonationRepository donationRepository;
 
-
-    // Controllers will be implemented here. For now, returning empty to allow compiling and check.
     @GetMapping("/creators")
-    public com.donations.donations.dto.PageResponse<PublicCreator> getCreators(
+    public PageResponse<PublicCreator> getCreators(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String category,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size
     ) {
-        String queryLower = q != null ? q.trim().toLowerCase() : null;
-        String catLower = category != null && !category.equalsIgnoreCase("Todos") ? category.trim().toLowerCase() : null;
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 50);
 
-        List<PublicCreator> all = creatorJpaRepository.findAll().stream()
-                .filter(c -> c.getStatus() != null && c.getStatus().name().equals("VERIFIED"))
-                .filter(c -> {
-                    if (catLower == null || catLower.isBlank()) return true;
-                    return c.getCategory() != null && c.getCategory().getName() != null && c.getCategory().getName().toLowerCase().contains(catLower);
-                })
-                .filter(c -> {
-                    if (queryLower == null || queryLower.isBlank()) return true;
-                    String fullName = c.getFullName() != null ? c.getFullName().toLowerCase() : "";
-                    String username = c.getUsername() != null ? c.getUsername().toLowerCase() : "";
-                    String bio = c.getBio() != null ? c.getBio().toLowerCase() : "";
-                    return fullName.contains(queryLower) || username.contains(queryLower) || bio.contains(queryLower);
-                })
-                .map(c -> PublicCreator.builder()
-                        .id(c.getId())
-                        .username(c.getUsername())
-                        .fullName(c.getFullName())
-                        .category(c.getCategory() != null ? c.getCategory().getName() : null)
-                        .bio(c.getBio())
-                        .country(c.getCountry() != null ? c.getCountry().getName() : null)
-                        .avatarUrl(c.getAvatarUrl())
-                        .status(c.getStatus())
-                        .createdAt(c.getCreatedAt())
-                        .socials(PublicCreator.Socials.builder()
-                                .facebook(c.getFacebookUrl())
-                                .twitter(c.getTwitterUrl())
-                                .instagram(c.getInstagramUrl())
-                                .youtube(c.getYoutubeUrl())
-                                .tiktok(c.getTiktokUrl())
-                                .build())
-                        .build())
-                .collect(Collectors.toList());
+        String queryPattern = (q != null && !q.isBlank())
+                ? "%" + InputSanitizer.sanitizeText(q, 80).toLowerCase() + "%"
+                : null;
+        String catPattern = (category != null && !category.isBlank() && !category.equalsIgnoreCase("Todos"))
+                ? "%" + InputSanitizer.sanitizeText(category, 60).toLowerCase() + "%"
+                : null;
 
-        return com.donations.donations.dto.PageResponse.of(all, page, size);
+        Page<Creator> pageResult = creatorJpaRepository.searchVerifiedCreators(
+                CreatorStatus.VERIFIED,
+                catPattern,
+                queryPattern,
+                PageRequest.of(safePage, safeSize)
+        );
+
+        return PageResponse.of(pageResult, this::toPublicCreator);
     }
 
     @GetMapping("/creators/{username}")
     public PublicCreatorProfile getCreator(@PathVariable String username) {
-        return creatorJpaRepository.findByUsername(username)
+        String cleanUsername = InputSanitizer.sanitizeText(username, 50);
+        return creatorJpaRepository.findByUsername(cleanUsername)
                 .map(c -> {
-                    // Check if VERIFIED
-                    if (c.getStatus() == null || !c.getStatus().name().equals("VERIFIED")) {
-                        throw new java.util.NoSuchElementException("Creator not found");
+                    if (c.getStatus() != CreatorStatus.VERIFIED) {
+                        throw new NoSuchElementException("Criador não encontrado.");
                     }
 
-                    PublicCreator publicCreator = PublicCreator.builder()
-                            .id(c.getId())
-                            .userId(c.getUserId())
-                            .username(c.getUsername())
-                            .fullName(c.getFullName())
-                            .category(c.getCategory() != null ? c.getCategory().getName() : null)
-                            .bio(c.getBio())
-                            .country(c.getCountry() != null ? c.getCountry().getName() : null)
-                            .avatarUrl(c.getAvatarUrl())
-                            .status(c.getStatus())
-                            .createdAt(c.getCreatedAt())
-                            .socials(PublicCreator.Socials.builder()
-                                    .facebook(c.getFacebookUrl())
-                                    .twitter(c.getTwitterUrl())
-                                    .instagram(c.getInstagramUrl())
-                                    .youtube(c.getYoutubeUrl())
-                                    .tiktok(c.getTiktokUrl())
-                                    .build())
-                            .build();
+                    PublicCreator publicCreator = toPublicCreator(c);
 
                     List<Campaign> campaigns = campaignRepository.findByCreatorId(c.getId()).stream()
                             .filter(camp -> camp.getStatus() != null && camp.getStatus().name().equals("ACTIVE"))
                             .collect(Collectors.toList());
 
-                    List<com.donations.donations.model.Donation> creatorDonations = donationRepository.findByCreatorId(c.getId());
+                    List<Donation> creatorDonations = donationRepository.findByCreatorId(c.getId());
                     long donationCount = creatorDonations.stream()
                             .filter(d -> d.getStatus() == DonationStatus.SUCCESS)
                             .count();
@@ -134,10 +96,32 @@ public class PublicDataController {
                     return PublicCreatorProfile.builder()
                             .creator(publicCreator)
                             .campaigns(campaigns)
-                            .stats(java.util.Map.of("supporterCount", (int) supporterCount, "donationCount", (int) donationCount))
+                            .stats(Map.of("supporterCount", (int) supporterCount, "donationCount", (int) donationCount))
                             .build();
                 })
-                .orElseThrow(() -> new java.util.NoSuchElementException("Creator not found"));
+                .orElseThrow(() -> new NoSuchElementException("Criador não encontrado."));
+    }
+
+    private PublicCreator toPublicCreator(Creator c) {
+        return PublicCreator.builder()
+                .id(c.getId())
+                .username(c.getUsername())
+                .fullName(c.getFullName())
+                .category(c.getCategory() != null ? c.getCategory().getName() : null)
+                .bio(c.getBio())
+                .country(c.getCountry() != null ? c.getCountry().getName() : null)
+                .city(c.getCity())
+                .avatarUrl(c.getAvatarUrl())
+                .status(c.getStatus())
+                .createdAt(c.getCreatedAt())
+                .socials(PublicCreator.Socials.builder()
+                        .facebook(c.getFacebookUrl())
+                        .twitter(c.getTwitterUrl())
+                        .instagram(c.getInstagramUrl())
+                        .youtube(c.getYoutubeUrl())
+                        .tiktok(c.getTiktokUrl())
+                        .build())
+                .build();
     }
 
     @GetMapping("/stats")
@@ -147,7 +131,7 @@ public class PublicDataController {
                 .count();
         long totalCreators = creatorJpaRepository.count();
 
-        List<com.donations.donations.model.Donation> allDonations = donationRepository.findAll();
+        List<Donation> allDonations = donationRepository.findAll();
         long confirmedDonations = allDonations.stream()
                 .filter(d -> d.getStatus() == DonationStatus.SUCCESS)
                 .count();
@@ -166,7 +150,7 @@ public class PublicDataController {
                 .distinct()
                 .count();
 
-        Map<String, Object> stats = new java.util.LinkedHashMap<>();
+        Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("creators", verifiedCreators > 0 ? verifiedCreators : totalCreators);
         stats.put("totalCreators", totalCreators);
         stats.put("verified", verifiedCreators);
@@ -195,7 +179,6 @@ public class PublicDataController {
                 ));
     }
 
-
     @GetMapping("/countries")
     public List<Country> getCountries() {
         return countryRepository.findAll();
@@ -208,7 +191,12 @@ public class PublicDataController {
 
     @PostMapping("/donations")
     @ResponseStatus(HttpStatus.CREATED)
-    public PublicDonationStatus createDonation(@RequestBody DonationRequestDto request) {
+    public PublicDonationStatus createDonation(@Valid @RequestBody DonationRequestDto request) {
+        // Proteção Anti-Bot Honeypot (Item 12)
+        if (request.getWebsite() != null && !request.getWebsite().isBlank()) {
+            throw new IllegalArgumentException("Submissão inválida detetada.");
+        }
+
         ProcessDonationUseCase.DonationCommand command = ProcessDonationUseCase.DonationCommand.builder()
                 .creatorId(request.getCreatorId())
                 .campaignId(request.getCampaignId())
@@ -235,11 +223,12 @@ public class PublicDataController {
 
     @GetMapping("/donations/{reference}")
     public PublicDonationStatus getDonation(@PathVariable String reference) {
-        com.donations.donations.model.Donation donation = donationRepository.findByReference(reference)
-                .orElseThrow(() -> new java.util.NoSuchElementException("Doação não encontrada com a referência: " + reference));
+        String cleanRef = InputSanitizer.sanitizeText(reference, 40);
+        Donation donation = donationRepository.findByReference(cleanRef)
+                .orElseThrow(() -> new NoSuchElementException("Doação não encontrada."));
 
         String creatorUsername = creatorJpaRepository.findById(donation.getCreatorId())
-                .map(com.donations.donations.model.Creator::getUsername)
+                .map(Creator::getUsername)
                 .orElse(null);
 
         return PublicDonationStatus.builder()
@@ -254,15 +243,16 @@ public class PublicDataController {
 
     @GetMapping(value = "/donations/{reference}/pdf", produces = "application/pdf")
     public org.springframework.http.ResponseEntity<byte[]> downloadDonationPdf(@PathVariable String reference) {
-        com.donations.donations.model.Donation donation = donationRepository.findByReference(reference)
-                .orElseThrow(() -> new java.util.NoSuchElementException("Doação não encontrada com a referência: " + reference));
+        String cleanRef = InputSanitizer.sanitizeText(reference, 40).replaceAll("[^A-Za-z0-9_-]", "");
+        Donation donation = donationRepository.findByReference(cleanRef)
+                .orElseThrow(() -> new NoSuchElementException("Doação não encontrada."));
 
         String creatorName = creatorJpaRepository.findById(donation.getCreatorId())
-                .map(com.donations.donations.model.Creator::getFullName)
+                .map(Creator::getFullName)
                 .orElse("Criador");
 
         byte[] pdfBytes = com.donations.donations.util.PdfReceiptGenerator.generateReceipt(
-                donation.getSupporterEmail(),
+                donation.isAnonymous() ? "Apoiador Anónimo" : donation.getSupporterEmail(),
                 creatorName,
                 donation.getAmount() != null ? donation.getAmount().stripTrailingZeros().toPlainString() : "0",
                 donation.getReference(),
@@ -270,14 +260,29 @@ public class PublicDataController {
         );
 
         return org.springframework.http.ResponseEntity.ok()
-                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Recibo-" + reference + ".pdf\"")
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Recibo-" + cleanRef + ".pdf\"")
                 .header(org.springframework.http.HttpHeaders.CONTENT_TYPE, "application/pdf")
                 .body(pdfBytes);
     }
 
     @PostMapping("/reports")
     @ResponseStatus(HttpStatus.CREATED)
-    public Report createReport(@RequestBody ReportRequestDto request) {
-        return Report.builder().build(); // Assuming Report domain has builder
+    public Map<String, String> createReport(@Valid @RequestBody ReportRequestDto request) {
+        if (request.getWebsite() != null && !request.getWebsite().isBlank()) {
+            throw new IllegalArgumentException("Submissão inválida detetada.");
+        }
+        Report report = Report.builder()
+                .creatorId(request.getCreatorId())
+                .reason(InputSanitizer.sanitizeText(request.getReason(), 140))
+                .details(InputSanitizer.sanitizeText(request.getDetails(), 1500))
+                .reporterEmail(request.getReporterEmail() != null ? request.getReporterEmail().trim().toLowerCase() : null)
+                .status(ReportStatus.OPEN)
+                .build();
+        Report saved = createReportUseCase.execute(report);
+        // Trim resposta (Item 17): não expor objeto interno completo na rota pública
+        return Map.of(
+                "id", saved.getId().toString(),
+                "message", "Denúncia registada com sucesso. A nossa equipa de moderação irá analisar."
+        );
     }
 }

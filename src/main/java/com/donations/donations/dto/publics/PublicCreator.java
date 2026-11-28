@@ -10,6 +10,7 @@ import java.util.UUID;
 @Builder
 public class PublicCreator {
     private UUID id;
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private UUID userId;
     private String username;
     private String fullName;

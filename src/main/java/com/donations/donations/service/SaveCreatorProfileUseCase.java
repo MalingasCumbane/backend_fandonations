@@ -28,6 +28,28 @@ public class SaveCreatorProfileUseCase {
 
     @Transactional
     public Creator execute(UUID userId, CreatorProfileRequestDto input) {
+        if (input.getFullName() != null) {
+            input.setFullName(com.donations.donations.security.InputSanitizer.sanitizeText(input.getFullName(), 120));
+        }
+        if (input.getBio() != null) {
+            input.setBio(com.donations.donations.security.InputSanitizer.sanitizeText(input.getBio(), 1000));
+        }
+        if (input.getCity() != null) {
+            input.setCity(com.donations.donations.security.InputSanitizer.sanitizeText(input.getCity(), 100));
+        }
+        if (input.getUsername() != null && !input.getUsername().isBlank()) {
+            String cleanUser = input.getUsername().trim().toLowerCase().replaceAll("[^a-z0-9._-]", "");
+            if (cleanUser.length() < 3 || cleanUser.length() > 40) {
+                throw new IllegalArgumentException("O username deve ter entre 3 e 40 caracteres válidos.");
+            }
+            input.setUsername(cleanUser);
+        }
+        if (input.getFacebookUrl() != null) input.setFacebookUrl(com.donations.donations.security.InputSanitizer.sanitizeUrl(input.getFacebookUrl()));
+        if (input.getTwitterUrl() != null) input.setTwitterUrl(com.donations.donations.security.InputSanitizer.sanitizeUrl(input.getTwitterUrl()));
+        if (input.getInstagramUrl() != null) input.setInstagramUrl(com.donations.donations.security.InputSanitizer.sanitizeUrl(input.getInstagramUrl()));
+        if (input.getYoutubeUrl() != null) input.setYoutubeUrl(com.donations.donations.security.InputSanitizer.sanitizeUrl(input.getYoutubeUrl()));
+        if (input.getTiktokUrl() != null) input.setTiktokUrl(com.donations.donations.security.InputSanitizer.sanitizeUrl(input.getTiktokUrl()));
+
         Optional<Creator> existingOpt = creatorRepository.findByUserId(userId);
 
         // If updating username, check uniqueness
@@ -132,16 +154,16 @@ public class SaveCreatorProfileUseCase {
             return currentAvatar;
         }
         if (StorageFileHelper.isDataUrlOrBase64(avatarInput)) {
-            try {
-                byte[] bytes = StorageFileHelper.extractBytes(avatarInput);
-                String mime = StorageFileHelper.extractMimeType(avatarInput, "image/jpeg");
-                String ext = StorageFileHelper.getExtensionFromMime(mime);
-                String key = "avatars/" + creatorId + "/avatar_" + System.currentTimeMillis() + "." + ext;
-                fileStoragePort.upload(key, bytes, mime);
-                return fileStoragePort.resolveUrl(key);
-            } catch (Exception e) {
-                return currentAvatar;
-            }
+            byte[] bytes = StorageFileHelper.extractBytes(avatarInput);
+            String verifiedMime = StorageFileHelper.validateAndDetectMimeType(
+                    bytes,
+                    false,
+                    StorageFileHelper.MAX_AVATAR_BYTES
+            );
+            String ext = StorageFileHelper.getExtensionFromMime(verifiedMime);
+            String key = "avatars/" + creatorId + "/avatar_" + UUID.randomUUID() + "." + ext;
+            fileStoragePort.upload(key, bytes, verifiedMime);
+            return fileStoragePort.resolveUrl(key);
         }
         return avatarInput;
     }

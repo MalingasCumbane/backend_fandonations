@@ -19,31 +19,23 @@ public class UploadCreatorAvatarUseCase {
     private final CreatorRepository creatorRepository;
     private final FileStoragePort fileStoragePort;
 
-    private static final long MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
-
     @Transactional
     public String execute(UUID userId, byte[] imageBytes, String contentType) {
-        if (imageBytes == null || imageBytes.length == 0) {
-            throw new IllegalArgumentException("A imagem não pode estar vazia");
-        }
-
-        if (imageBytes.length > MAX_AVATAR_BYTES) {
-            throw new IllegalArgumentException("A imagem de perfil deve ter no máximo 5 MB");
-        }
-
-        String mime = contentType != null ? contentType.toLowerCase() : "image/jpeg";
-        if (!mime.startsWith("image/")) {
-            throw new IllegalArgumentException("Apenas imagens (JPEG, PNG, WebP) são permitidas");
-        }
+        // Validação estrita por tamanho + Magic Bytes (Item 16)
+        String verifiedMime = StorageFileHelper.validateAndDetectMimeType(
+                imageBytes,
+                false,
+                StorageFileHelper.MAX_AVATAR_BYTES
+        );
 
         Creator creator = creatorRepository.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Perfil de criador não encontrado"));
 
-        String ext = StorageFileHelper.getExtensionFromMime(mime);
-        String key = "avatars/" + creator.getId() + "/avatar_" + System.currentTimeMillis() + "." + ext;
+        String ext = StorageFileHelper.getExtensionFromMime(verifiedMime);
+        String key = "avatars/" + creator.getId() + "/avatar_" + UUID.randomUUID() + "." + ext;
 
         // Upload to storage (Cloudflare R2 or Local fallback)
-        fileStoragePort.upload(key, imageBytes, mime);
+        fileStoragePort.upload(key, imageBytes, verifiedMime);
 
         // Resolve public URL (CDN, public bucket URL, or app media endpoint)
         String avatarUrl = fileStoragePort.resolveUrl(key);

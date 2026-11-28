@@ -33,33 +33,33 @@ public class SubmitVerificationUseCase {
 
         // Upload document file to storage if base64 / data URL
         if (StorageFileHelper.isDataUrlOrBase64(request.getDocumentFile())) {
-            try {
-                byte[] bytes = StorageFileHelper.extractBytes(request.getDocumentFile());
-                String mime = StorageFileHelper.extractMimeType(request.getDocumentFile(), request.getDocumentFileType());
-                String ext = StorageFileHelper.getExtensionFromMime(mime);
-                String docKey = "verifications/" + creatorId + "/doc_" + UUID.randomUUID() + "." + ext;
-                fileStoragePort.upload(docKey, bytes, mime);
-                String docUrl = fileStoragePort.resolveUrl(docKey);
-                request.setDocumentFile(docUrl);
-                request.setDocumentFileType(mime);
-            } catch (Exception e) {
-                log.error("Erro ao enviar documento para armazenamento", e);
-            }
+            byte[] bytes = StorageFileHelper.extractBytes(request.getDocumentFile());
+            String verifiedMime = StorageFileHelper.validateAndDetectMimeType(
+                    bytes,
+                    true,
+                    StorageFileHelper.MAX_DOCUMENT_BYTES
+            );
+            String ext = StorageFileHelper.getExtensionFromMime(verifiedMime);
+            String docKey = "verifications/" + creatorId + "/doc_" + UUID.randomUUID() + "." + ext;
+            fileStoragePort.upload(docKey, bytes, verifiedMime);
+            String docUrl = fileStoragePort.resolveUrl(docKey);
+            request.setDocumentFile(docUrl);
+            request.setDocumentFileType(verifiedMime);
         }
 
         // Upload selfie image to storage if base64 / data URL
         if (StorageFileHelper.isDataUrlOrBase64(request.getSelfieImage())) {
-            try {
-                byte[] bytes = StorageFileHelper.extractBytes(request.getSelfieImage());
-                String mime = StorageFileHelper.extractMimeType(request.getSelfieImage(), "image/jpeg");
-                String ext = StorageFileHelper.getExtensionFromMime(mime);
-                String selfieKey = "verifications/" + creatorId + "/selfie_" + UUID.randomUUID() + "." + ext;
-                fileStoragePort.upload(selfieKey, bytes, mime);
-                String selfieUrl = fileStoragePort.resolveUrl(selfieKey);
-                request.setSelfieImage(selfieUrl);
-            } catch (Exception e) {
-                log.error("Erro ao enviar selfie para armazenamento", e);
-            }
+            byte[] bytes = StorageFileHelper.extractBytes(request.getSelfieImage());
+            String verifiedMime = StorageFileHelper.validateAndDetectMimeType(
+                    bytes,
+                    false,
+                    StorageFileHelper.MAX_AVATAR_BYTES
+            );
+            String ext = StorageFileHelper.getExtensionFromMime(verifiedMime);
+            String selfieKey = "verifications/" + creatorId + "/selfie_" + UUID.randomUUID() + "." + ext;
+            fileStoragePort.upload(selfieKey, bytes, verifiedMime);
+            String selfieUrl = fileStoragePort.resolveUrl(selfieKey);
+            request.setSelfieImage(selfieUrl);
         }
 
         request.setCreatorId(creatorId);

@@ -118,6 +118,10 @@ public class CloudflareR2StorageAdapter implements FileStoragePort {
     @Override
     public String resolveUrl(String key) {
         String cleanKey = sanitizeKey(key);
+        // Documentos de verificação KYC passam sempre pelo MediaController autenticado (RLS)
+        if (cleanKey.startsWith("verifications/")) {
+            return "/api/public/media/" + cleanKey;
+        }
         if (localFallback != null && localFallback.exists(cleanKey)) {
             return localFallback.resolveUrl(cleanKey);
         }
@@ -143,6 +147,6 @@ public class CloudflareR2StorageAdapter implements FileStoragePort {
         while (clean.startsWith("/")) {
             clean = clean.substring(1);
         }
-        return clean;
+        return clean.replace("..", "_");
     }
 }

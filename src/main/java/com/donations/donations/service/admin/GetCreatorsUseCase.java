@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@org.springframework.transaction.annotation.Transactional(readOnly = true)
 public class GetCreatorsUseCase {
     private final CreatorRepository creatorRepository;
 

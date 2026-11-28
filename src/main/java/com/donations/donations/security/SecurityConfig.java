@@ -1,6 +1,7 @@
 package com.donations.donations.security;
 
-import lombok.RequiredArgsConstructor;
+import com.donations.donations.security.rls.RowLevelSecurityFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -17,7 +18,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
@@ -32,18 +32,27 @@ public class SecurityConfig {
     private final UserDetailsServiceImpl userDetailsService;
     private final AuthEntryPointJwt unauthorizedHandler;
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final RateLimitAndBotFilter rateLimitAndBotFilter;
+    private final SecurityHeadersFilter securityHeadersFilter;
+    private final RowLevelSecurityFilter rowLevelSecurityFilter;
 
     public SecurityConfig(
             UserDetailsServiceImpl userDetailsService,
             AuthEntryPointJwt unauthorizedHandler,
-            JwtAuthenticationFilter jwtAuthenticationFilter
+            JwtAuthenticationFilter jwtAuthenticationFilter,
+            RateLimitAndBotFilter rateLimitAndBotFilter,
+            SecurityHeadersFilter securityHeadersFilter,
+            RowLevelSecurityFilter rowLevelSecurityFilter
     ) {
         this.userDetailsService = userDetailsService;
         this.unauthorizedHandler = unauthorizedHandler;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.rateLimitAndBotFilter = rateLimitAndBotFilter;
+        this.securityHeadersFilter = securityHeadersFilter;
+        this.rowLevelSecurityFilter = rowLevelSecurityFilter;
     }
 
-    @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:8000,http://localhost:8080,https://txopa.app,https://www.txopa.app}")
+    @Value("${app.cors.allowed-origins:*}")
     private String allowedOrigins;
 
     @Bean
@@ -60,7 +69,7 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        return new BCryptPasswordEncoder(12);
     }
 
     @Bean
@@ -70,18 +79,23 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // Documentos de verificação KYC exigem autenticação mesmo sob /api/public/media/verifications/** (Item 7, 15, 16)
+                        .requestMatchers("/api/public/media/verifications/**").authenticated()
                         .requestMatchers("/api/auth/**", "/api/public/**", "/api/webhooks/**", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**")
                         .hasAnyAuthority("ROLE_SUPER_ADMIN", "ROLE_ADMIN", "ROLE_FINANCE", "ROLE_COMPLIANCE",
                                 "ROLE_SUPPORT")
                         .requestMatchers("/api/creators/**", "/api/campaigns/**", "/api/donations/me",
                                 "/api/payouts/me/**", "/api/stats/me", "/api/verifications/me",
-                                "/api/notifications/me/**")
+                                "/api/wallet/transactions/me", "/api/notifications/me/**")
                         .hasAuthority("ROLE_CREATOR")
                         .anyRequest().authenticated());
 
         http.authenticationProvider(authenticationProvider());
+        http.addFilterBefore(securityHeadersFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(rateLimitAndBotFilter, UsernamePasswordAuthenticationFilter.class);
         http.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+        http.addFilterAfter(rowLevelSecurityFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }
@@ -93,9 +107,10 @@ public class SecurityConfig {
                 .map(String::trim)
                 .filter(origin -> !origin.isEmpty())
                 .collect(Collectors.toList());
-        configuration.setAllowedOrigins(origins);
+        configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        configuration.setAllowedHeaders(List.of("*"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "X-Bot-Token"));
+        configuration.setExposedHeaders(List.of("X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"));
         configuration.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

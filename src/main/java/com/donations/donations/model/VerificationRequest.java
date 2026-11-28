@@ -27,7 +27,8 @@ public class VerificationRequest extends TimeStamp {
     @Column(nullable = false)
     private String documentType;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 512)
+    @Convert(converter = com.donations.donations.security.crypto.AesGcmAttributeConverter.class)
     private String documentNumber;
 
     @Column(nullable = false)
@@ -40,6 +41,7 @@ public class VerificationRequest extends TimeStamp {
     private String selfieImage;
 
     @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.donations.donations.security.crypto.AesGcmAttributeConverter.class)
     private String note;
     private String documentFileType;
     private LocalDateTime submittedAt;

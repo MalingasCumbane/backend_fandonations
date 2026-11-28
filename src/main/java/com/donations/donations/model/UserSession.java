@@ -22,6 +22,8 @@ public class UserSession extends TimeStamp {
     private UUID userId;
 
     @Column(name = "refresh_token", nullable = false, unique = true, length = 128)
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @ToString.Exclude
     private String refreshToken;
 
     @Column(name = "device_name")

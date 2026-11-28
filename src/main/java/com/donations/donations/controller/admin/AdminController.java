@@ -1,16 +1,19 @@
 package com.donations.donations.controller.admin;
 
-import com.donations.donations.service.admin.*;
-import com.donations.donations.service.wallet.WalletService;
-import com.donations.donations.model.*;
+import com.donations.donations.dto.PageResponse;
 import com.donations.donations.dto.admin.*;
 import com.donations.donations.dto.creator.WalletTransactionResponseDto;
+import com.donations.donations.model.*;
+import com.donations.donations.security.InputSanitizer;
+import com.donations.donations.service.admin.*;
+import com.donations.donations.service.wallet.WalletService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -34,74 +37,88 @@ public class AdminController {
     private final UpdatePlatformSettingsUseCase updatePlatformSettingsUseCase;
     private final WalletService walletService;
 
+    private int safeSize(int size) {
+        return Math.min(Math.max(1, size), 100);
+    }
+
     @GetMapping("/stats")
     public ResponseEntity<AdminStatsResponseDto> getStats() {
         return ResponseEntity.ok(getAdminStatsUseCase.execute());
     }
 
     @GetMapping("/creators")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<java.util.Map<String, Object>>> getCreators(
+    public ResponseEntity<PageResponse<Map<String, Object>>> getCreators(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(getCreatorsUseCase.executePaged(page, size));
+        return ResponseEntity.ok(getCreatorsUseCase.executePaged(Math.max(0, page), safeSize(size)));
     }
 
     @PostMapping("/creators/{id}/review")
-    public ResponseEntity<Creator> reviewCreator(@PathVariable UUID id, @RequestBody ReviewCreatorRequestDto dto) {
-        return ResponseEntity.ok(reviewCreatorUseCase.execute(id, dto.getStatus(), dto.getAdminNote()));
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'COMPLIANCE')")
+    public ResponseEntity<Creator> reviewCreator(@PathVariable UUID id, @Valid @RequestBody ReviewCreatorRequestDto dto) {
+        String cleanNote = dto.getAdminNote() != null ? InputSanitizer.sanitizeText(dto.getAdminNote(), 1000) : null;
+        return ResponseEntity.ok(reviewCreatorUseCase.execute(id, dto.getStatus(), cleanNote));
     }
 
     @PostMapping("/creators/{id}/approve-full-name")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'COMPLIANCE')")
     public ResponseEntity<Creator> approveFullName(@PathVariable UUID id) {
         return ResponseEntity.ok(approveFullNameUseCase.execute(id));
     }
 
     @PostMapping("/creators/{id}/reject-full-name")
-    public ResponseEntity<Creator> rejectFullName(@PathVariable UUID id, @RequestBody(required = false) java.util.Map<String, String> body) {
-        String reason = body != null ? body.get("reason") : null;
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'COMPLIANCE')")
+    public ResponseEntity<Creator> rejectFullName(@PathVariable UUID id, @RequestBody(required = false) Map<String, String> body) {
+        String reason = body != null ? InputSanitizer.sanitizeText(body.get("reason"), 500) : null;
         return ResponseEntity.ok(rejectFullNameUseCase.execute(id, reason));
     }
 
     @GetMapping("/verifications")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<VerificationRequest>> getVerifications(
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'COMPLIANCE', 'SUPPORT')")
+    public ResponseEntity<PageResponse<VerificationRequest>> getVerifications(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(getVerificationsUseCase.executePaged(page, size));
+        return ResponseEntity.ok(getVerificationsUseCase.executePaged(Math.max(0, page), safeSize(size)));
     }
 
     @GetMapping("/donations")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<Donation>> getDonations(
+    public ResponseEntity<PageResponse<Donation>> getDonations(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(getDonationsUseCase.executePaged(page, size));
+        return ResponseEntity.ok(getDonationsUseCase.executePaged(Math.max(0, page), safeSize(size)));
     }
 
     @GetMapping("/payouts")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<Payout>> getPayouts(
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'FINANCE', 'SUPPORT')")
+    public ResponseEntity<PageResponse<Payout>> getPayouts(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(getPayoutsUseCase.executePaged(page, size));
+        return ResponseEntity.ok(getPayoutsUseCase.executePaged(Math.max(0, page), safeSize(size)));
     }
 
     @PostMapping("/payouts/{id}/status")
-    public ResponseEntity<Payout> reviewPayout(@PathVariable UUID id, @RequestBody ReviewPayoutRequestDto dto) {
-        return ResponseEntity.ok(reviewPayoutUseCase.execute(id, dto.getStatus(), dto.getAdminNote(), dto.getTransactionReference()));
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'FINANCE')")
+    public ResponseEntity<Payout> reviewPayout(@PathVariable UUID id, @Valid @RequestBody ReviewPayoutRequestDto dto) {
+        String cleanNote = dto.getAdminNote() != null ? InputSanitizer.sanitizeText(dto.getAdminNote(), 1000) : null;
+        String cleanRef = dto.getTransactionReference() != null ? InputSanitizer.sanitizeText(dto.getTransactionReference(), 120) : null;
+        return ResponseEntity.ok(reviewPayoutUseCase.execute(id, dto.getStatus(), cleanNote, cleanRef));
     }
 
     @GetMapping("/reports")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<Report>> getReports(
+    public ResponseEntity<PageResponse<Report>> getReports(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        return ResponseEntity.ok(getReportsUseCase.executePaged(page, size));
+        return ResponseEntity.ok(getReportsUseCase.executePaged(Math.max(0, page), safeSize(size)));
     }
 
     @PostMapping("/reports/{id}/status")
-    public ResponseEntity<Report> reviewReport(@PathVariable UUID id, @RequestBody ReviewReportRequestDto dto) {
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'COMPLIANCE', 'SUPPORT')")
+    public ResponseEntity<Report> reviewReport(@PathVariable UUID id, @Valid @RequestBody ReviewReportRequestDto dto) {
         return ResponseEntity.ok(reviewReportUseCase.execute(id, dto.getStatus()));
     }
 
@@ -111,12 +128,14 @@ public class AdminController {
     }
 
     @PutMapping("/settings")
-    public ResponseEntity<PlatformSettings> updateSettings(@RequestBody SettingsDto dto) {
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN')")
+    public ResponseEntity<PlatformSettings> updateSettings(@Valid @RequestBody SettingsDto dto) {
         return ResponseEntity.ok(updatePlatformSettingsUseCase.execute(dto));
     }
 
     @GetMapping("/wallet/transactions")
-    public ResponseEntity<com.donations.donations.dto.PageResponse<WalletTransactionResponseDto>> getWalletTransactions(
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'FINANCE')")
+    public ResponseEntity<PageResponse<WalletTransactionResponseDto>> getWalletTransactions(
             @RequestParam(required = false) UUID creatorId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
@@ -125,6 +144,14 @@ public class AdminController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String period
     ) {
-        return ResponseEntity.ok(walletService.getAllTransactionsPaged(creatorId, page, size, type, category, search, period));
+        return ResponseEntity.ok(walletService.getAllTransactionsPaged(
+                creatorId,
+                Math.max(0, page),
+                safeSize(size),
+                type,
+                category,
+                search,
+                period
+        ));
     }
 }

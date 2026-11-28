@@ -79,6 +79,10 @@ public class CreatorController {
         String username = body.get("username") != null ? body.get("username") : body.get("requestedUsername");
         String reason = body.get("reason") != null ? body.get("reason") : body.get("nameChangeReason");
 
+        fullName = com.donations.donations.security.InputSanitizer.sanitizeText(fullName, 120);
+        username = com.donations.donations.security.InputSanitizer.sanitizeText(username, 40);
+        reason = com.donations.donations.security.InputSanitizer.sanitizeText(reason, 500);
+
         try {
             Creator updated = requestFullNameChangeUseCase.execute(userDetails.getId(), fullName, username, reason);
             return ResponseEntity.ok(updated);

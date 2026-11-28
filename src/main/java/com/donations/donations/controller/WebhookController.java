@@ -38,8 +38,22 @@ public class WebhookController {
     private final GetCreatorStatsUseCase getCreatorStatsUseCase;
     private final EmailRepository emailRepository;
 
+    @org.springframework.beans.factory.annotation.Value("${payments.mpesa.webhook-secret:}")
+    private String webhookSecret;
+
     @PostMapping("/payments/mpesa")
-    public ResponseEntity<Void> mpesaCallback(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Void> mpesaCallback(
+            @RequestHeader(value = "X-Webhook-Secret", required = false) String receivedSecret,
+            @RequestBody Map<String, Object> payload
+    ) {
+        if (webhookSecret != null && !webhookSecret.isBlank()) {
+            if (receivedSecret == null || !java.security.MessageDigest.isEqual(
+                    webhookSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    receivedSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                log.warn("Tentativa não autorizada no webhook M-Pesa (X-Webhook-Secret inválido).");
+                return ResponseEntity.status(401).build();
+            }
+        }
         log.info("Recebido webhook callback do Vodacom M-Pesa: {}", payload);
 
         String ref = null;
