@@ -37,15 +37,24 @@ public class GetCreatorStatsUseCase {
         BigDecimal donationFees = donations.stream().filter(d -> d.getStatus() == DonationStatus.SUCCESS).map(Donation::getFeeAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal payoutFees = payouts.stream().filter(p -> p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PAID).map(p -> {
-            return p.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+            return p.getFeeAmount() != null
+                    ? p.getFeeAmount()
+                    : p.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
         }).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal fees = donationFees.add(payoutFees);
 
-        BigDecimal totalPayouts = payouts.stream().filter(p -> p.getStatus() != com.donations.donations.model.enums.PayoutStatus.FAILED).map(p -> {
-            BigDecimal f = p.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-            return p.getAmount().add(f);
-        }).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalPayouts = payouts.stream()
+                .filter(p -> p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PAID
+                        || p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PROCESSING
+                        || p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PENDING)
+                .map(p -> {
+                    BigDecimal f = p.getFeeAmount() != null
+                            ? p.getFeeAmount()
+                            : p.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                    return p.getAmount().add(f);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal available = totalNet.subtract(totalPayouts);
         if (available.compareTo(BigDecimal.ZERO) < 0) available = BigDecimal.ZERO;
@@ -59,7 +68,18 @@ public class GetCreatorStatsUseCase {
         BigDecimal paidOut = payouts.stream().filter(p -> p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PAID).map(Payout::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         long donationCount = donations.stream().filter(d -> d.getStatus() == DonationStatus.SUCCESS).count();
-        long supporterCount = donations.stream().filter(d -> d.getStatus() == DonationStatus.SUCCESS).map(Donation::getSupporterName).distinct().count();
+        long namedSupporters = donations.stream()
+                .filter(d -> d.getStatus() == DonationStatus.SUCCESS && !d.isAnonymous())
+                .map(Donation::getSupporterName)
+                .filter(name -> name != null && !name.isBlank() && !"Anónimo".equalsIgnoreCase(name.trim()))
+                .map(name -> name.trim().toLowerCase())
+                .distinct()
+                .count();
+        long anonymousSupporters = donations.stream()
+                .filter(d -> d.getStatus() == DonationStatus.SUCCESS)
+                .filter(d -> d.isAnonymous() || d.getSupporterName() == null || d.getSupporterName().isBlank() || "Anónimo".equalsIgnoreCase(d.getSupporterName().trim()))
+                .count();
+        long supporterCount = namedSupporters + anonymousSupporters;
 
         // Calculate thisMonth donations
         LocalDateTime now = LocalDateTime.now();
@@ -101,7 +121,9 @@ public class GetCreatorStatsUseCase {
         List<Map<String, Object>> perMonth = monthBuckets.entrySet().stream().map(e -> Map.of("label", (Object) e.getKey(), "value", e.getValue())).collect(Collectors.toList());
 
         // Receita por metodo (byMethod) com percentual share
-        Map<com.donations.donations.model.enums.PaymentMethod, BigDecimal> methodSums = donations.stream().filter(d -> d.getStatus() == DonationStatus.SUCCESS).collect(Collectors.groupingBy(Donation::getMethod, Collectors.reducing(BigDecimal.ZERO, Donation::getNetAmount, BigDecimal::add)));
+        Map<com.donations.donations.model.enums.PaymentMethod, BigDecimal> methodSums = donations.stream()
+                .filter(d -> d.getStatus() == DonationStatus.SUCCESS && d.getMethod() != null)
+                .collect(Collectors.groupingBy(Donation::getMethod, Collectors.reducing(BigDecimal.ZERO, Donation::getNetAmount, BigDecimal::add)));
 
         BigDecimal sumAllMethods = methodSums.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
 

@@ -16,6 +16,7 @@ import com.donations.donations.repository.EmailRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -55,7 +56,7 @@ public class RequestPayoutUseCase {
             throw new IllegalArgumentException("O método de pagamento é obrigatório.");
         }
 
-        Creator creator = creatorRepository.findById(creatorId)
+        Creator creator = creatorRepository.findByIdForUpdate(creatorId)
                 .orElseThrow(() -> new IllegalArgumentException("Criador não encontrado."));
 
         if (creator.getStatus() != CreatorStatus.VERIFIED) {
@@ -79,17 +80,22 @@ public class RequestPayoutUseCase {
                 .map(Donation::getNetAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        List<Payout> payouts = payoutRepository.findByCreatorId(creatorId);
-        BigDecimal paidOut = payouts.stream()
-                .filter(p -> p.getStatus() == PayoutStatus.PAID || p.getStatus() == PayoutStatus.PROCESSING || p.getStatus() == PayoutStatus.PENDING)
-                .map(Payout::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        BigDecimal available = totalReceived.subtract(paidOut);
-
         BigDecimal feePercentage = settings.getPlatformFeePercentage() != null
                 ? settings.getPlatformFeePercentage()
                 : new BigDecimal("10.00");
+
+        List<Payout> payouts = payoutRepository.findByCreatorId(creatorId);
+        BigDecimal paidOut = payouts.stream()
+                .filter(p -> p.getStatus() == PayoutStatus.PAID || p.getStatus() == PayoutStatus.PROCESSING || p.getStatus() == PayoutStatus.PENDING)
+                .map(p -> {
+                    BigDecimal f = p.getFeeAmount() != null
+                            ? p.getFeeAmount()
+                            : p.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                    return p.getAmount().add(f);
+                })
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        BigDecimal available = totalReceived.subtract(paidOut);
         BigDecimal feeAmount = amount.multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
         BigDecimal totalRequired = amount.add(feeAmount);
 
@@ -137,6 +143,7 @@ public class RequestPayoutUseCase {
         return new PayoutValidationResult(creator, digits, feeAmount, totalRequired, settings);
     }
 
+    @Transactional
     public Payout execute(UUID creatorId, BigDecimal amount, PaymentMethod method, String phone) {
         PayoutValidationResult val = validatePayoutRequest(creatorId, amount, method, phone);
         Creator creator = val.creator();
@@ -150,6 +157,7 @@ public class RequestPayoutUseCase {
         Payout payout = Payout.builder()
                 .creatorId(creatorId)
                 .amount(amount)
+                .feeAmount(feeAmount)
                 .method(method)
                 .phone(digits)
                 .status(PayoutStatus.PENDING)

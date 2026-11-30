@@ -29,6 +29,9 @@ public class Payout extends TimeStamp {
     @Column(precision = 14, scale = 2, nullable = false)
     private BigDecimal amount;
 
+    @Column(precision = 14, scale = 2)
+    private BigDecimal feeAmount;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PaymentMethod method;

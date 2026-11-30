@@ -52,10 +52,12 @@ public class GetAdminStatsUseCase {
                 .map(Donation::getFeeAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // 2. Taxas cobradas sobre levantamentos executados (PAID) com base na taxa em vigor
+        // 2. Taxas cobradas sobre levantamentos executados (PAID) usando o valor imutável registado (com fallback para legado)
         BigDecimal payoutFees = payouts.stream()
                 .filter(p -> p.getStatus() == com.donations.donations.model.enums.PayoutStatus.PAID)
-                .map(p -> p.getAmount().multiply(fee).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP))
+                .map(p -> p.getFeeAmount() != null
+                        ? p.getFeeAmount()
+                        : p.getAmount().multiply(fee).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal revenue = donationFees.add(payoutFees);

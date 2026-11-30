@@ -16,6 +16,7 @@ import com.donations.donations.service.wallet.WalletService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -41,6 +42,7 @@ public class WebhookController {
     @org.springframework.beans.factory.annotation.Value("${payments.mpesa.webhook-secret:}")
     private String webhookSecret;
 
+    @Transactional
     @PostMapping("/payments/mpesa")
     public ResponseEntity<Void> mpesaCallback(
             @RequestHeader(value = "X-Webhook-Secret", required = false) String receivedSecret,
@@ -87,17 +89,9 @@ public class WebhookController {
             donation.setStatus(DonationStatus.SUCCESS);
             donationRepository.save(donation);
 
-            // Atualizar campanha se associada
+            // Atualizar campanha atomicamente se associada
             if (donation.getCampaignId() != null) {
-                Campaign campaign = campaignRepository.findById(donation.getCampaignId()).orElse(null);
-                if (campaign != null) {
-                    if (campaign.getRaisedAmount() == null) campaign.setRaisedAmount(BigDecimal.ZERO);
-                    campaign.setRaisedAmount(campaign.getRaisedAmount().add(donation.getAmount()));
-                    if (campaign.getRaisedAmount().compareTo(campaign.getGoalAmount()) >= 0) {
-                        campaign.setStatus(com.donations.donations.model.enums.CampaignStatus.COMPLETED);
-                    }
-                    campaignRepository.save(campaign);
-                }
+                campaignRepository.addRaisedAmountAtomic(donation.getCampaignId(), donation.getAmount());
             }
 
             // Notificar criador e atualizar carteira

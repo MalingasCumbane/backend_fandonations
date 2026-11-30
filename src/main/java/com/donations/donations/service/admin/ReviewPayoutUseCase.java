@@ -10,6 +10,7 @@ import com.donations.donations.model.enums.PayoutStatus;
 import com.donations.donations.repository.EmailRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 import java.time.LocalDateTime;
@@ -31,10 +32,20 @@ public class ReviewPayoutUseCase {
     private final EmailRepository emailRepository;
     private final com.donations.donations.service.wallet.WalletService walletService;
     private final com.donations.donations.repository.PlatformSettingsRepository settingsRepository;
+    private final com.donations.donations.repository.SpringDataAuditLogRepository auditLogRepository;
 
+    @Transactional
     public Payout execute(UUID id, PayoutStatus status, String adminNote, String transactionRef) {
-        Payout payout = payoutRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payout not found"));
+        Payout payout = payoutRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payout not found"));
 
+        if (payout.getStatus() == PayoutStatus.PAID
+                || payout.getStatus() == PayoutStatus.CANCELLED
+                || payout.getStatus() == PayoutStatus.FAILED) {
+            throw new IllegalStateException("Este levantamento já foi processado com o estado " + payout.getStatus().name() + ".");
+        }
+
+        String previousStatus = payout.getStatus().name();
         payout.setStatus(status);
         if (status == PayoutStatus.PAID) {
             payout.setProcessedAt(LocalDateTime.now());
@@ -45,11 +56,31 @@ public class ReviewPayoutUseCase {
         if (transactionRef != null) payout.setTransactionReference(transactionRef);
         Payout finalPayout = payoutRepository.save(payout);
 
+        // Registar trilha de auditoria imutável
+        try {
+            String details = "PAYOUT_REVIEWED: " + previousStatus + " -> " + status.name()
+                    + (adminNote != null && !adminNote.isBlank() ? " | " + adminNote : "");
+            if (details.length() > 500) {
+                details = details.substring(0, 500);
+            }
+            auditLogRepository.save(com.donations.donations.model.AuditLog.builder()
+                    .auditReference("PAYOUT-" + finalPayout.getId().toString().substring(0, 8))
+                    .entityType("PAYOUT")
+                    .entityId(finalPayout.getId())
+                    .actor("ADMIN")
+                    .details(details)
+                    .build());
+        } catch (Exception ignored) {
+        }
+
         // Se o levantamento for rejeitado/cancelado, devolver o valor e a taxa retida ao saldo do criador
         if (status == PayoutStatus.CANCELLED) {
             try {
-                BigDecimal feePercentage = settingsRepository.getSettings().map(com.donations.donations.model.PlatformSettings::getPlatformFeePercentage).orElse(new BigDecimal("10.00"));
-                BigDecimal feeAmount = finalPayout.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                BigDecimal feeAmount = finalPayout.getFeeAmount();
+                if (feeAmount == null) {
+                    BigDecimal feePercentage = settingsRepository.getSettings().map(com.donations.donations.model.PlatformSettings::getPlatformFeePercentage).orElse(new BigDecimal("10.00"));
+                    feeAmount = finalPayout.getAmount().multiply(feePercentage).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+                }
 
                 walletService.recordTransaction(finalPayout.getCreatorId(), com.donations.donations.model.enums.TransactionType.CREDIT, com.donations.donations.model.enums.TransactionCategory.PAYOUT_REFUND, finalPayout.getAmount(), "PAYOUT", finalPayout.getId().toString(), "Estorno de pedido de levantamento recusado", LocalDateTime.now());
 

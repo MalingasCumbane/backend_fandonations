@@ -264,18 +264,18 @@ public class RabbitMQEmailPublisherAdapter implements EmailRepository {
                 <head>
                     <meta charset="utf-8">
                     <style>
-                        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 30px; color: #0f172a; }
-                        .card { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
-                        .header { background: #0f172a; padding: 28px 32px; color: #ffffff; }
-                        .header h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: 0.5px; }
-                        .header p { margin: 4px 0 0; font-size: 12px; color: #94a3b8; }
+                        body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f5f5f7; margin: 0; padding: 30px; color: #1d1d1f; }
+                        .card { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 20px; border: 1px solid #e5e7eb; overflow: hidden; box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.08); }
+                        .header { background: linear-gradient(135deg, #13A06E 0%, #07603F 100%); padding: 26px 32px; color: #ffffff; }
+                        .header h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+                        .header p { margin: 4px 0 0; font-size: 12px; color: rgba(255, 255, 255, 0.85); }
                         .content { padding: 32px; }
-                        .badge { display: inline-block; background: #ecfdf5; color: #065f46; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 9999px; margin-bottom: 16px; border: 1px solid #a7f3d0; }
-                        .title { font-size: 20px; font-weight: 700; margin: 0 0 8px; color: #0f172a; }
-                        .desc { font-size: 14px; line-height: 1.6; color: #475569; margin: 0 0 24px; }
-                        .receipt-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; margin-bottom: 24px; }
-                        .pdf-notice { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 12px 16px; font-size: 13px; color: #1e40af; margin-bottom: 24px; }
-                        .footer { padding: 20px 32px; background: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8; text-align: center; }
+                        .badge { display: inline-block; background: #ebf7f2; color: #07603F; font-size: 11px; font-weight: 700; padding: 5px 12px; border-radius: 9999px; margin-bottom: 16px; border: 1px solid #b7e4d1; letter-spacing: 0.03em; }
+                        .title { font-size: 20px; font-weight: 700; margin: 0 0 8px; color: #1d1d1f; letter-spacing: -0.02em; }
+                        .desc { font-size: 14px; line-height: 1.6; color: #6e6e73; margin: 0 0 24px; }
+                        .receipt-box { background: #fafafa; border: 1px solid #e5e7eb; border-radius: 14px; padding: 20px; margin-bottom: 24px; }
+                        .pdf-notice { background: #ebf7f2; border: 1px solid #b7e4d1; border-radius: 12px; padding: 12px 16px; font-size: 13px; color: #07603F; margin-bottom: 24px; }
+                        .footer { padding: 20px 32px; background: #f5f5f7; border-top: 1px solid #e5e7eb; font-size: 11px; color: #6e6e73; text-align: center; }
                     </style>
                 </head>
                 <body>
@@ -315,8 +315,8 @@ public class RabbitMQEmailPublisherAdapter implements EmailRepository {
                             </div>
                         </div>
                         <div class="footer">
-                            Txopa Mocambique - Suporte: suporte@txopa.app<br/>
-                            Maputo, Mocambique
+                            Txopa Moçambique · Suporte: suporte@txopa.co.mz<br/>
+                            Maputo, Moçambique
                         </div>
                     </div>
                 </body>

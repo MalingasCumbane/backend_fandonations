@@ -38,6 +38,10 @@ public class AsyncPaymentProcessor {
 
     @Transactional
     public void processPayment(Donation donation, String phone) {
+        if (donation.getStatus() == DonationStatus.SUCCESS) {
+            log.info("Donation {} already processed as SUCCESS. Skipping duplicate processing.", donation.getReference());
+            return;
+        }
         log.info("Processing payment for donation {}", donation.getReference());
 
         PaymentRequest paymentRequest = PaymentRequest.builder()
@@ -54,14 +58,7 @@ public class AsyncPaymentProcessor {
             donationRepository.save(donation);
 
             if (donation.getCampaignId() != null) {
-                Campaign campaign = campaignRepository.findById(donation.getCampaignId()).orElse(null);
-                if (campaign != null) {
-                    campaign.setRaisedAmount(campaign.getRaisedAmount().add(donation.getAmount()));
-                    if (campaign.getRaisedAmount().compareTo(campaign.getGoalAmount()) >= 0) {
-                        campaign.setStatus(CampaignStatus.COMPLETED);
-                    }
-                    campaignRepository.save(campaign);
-                }
+                campaignRepository.addRaisedAmountAtomic(donation.getCampaignId(), donation.getAmount());
             }
 
             Creator creator = creatorRepository.findById(donation.getCreatorId()).orElse(null);
